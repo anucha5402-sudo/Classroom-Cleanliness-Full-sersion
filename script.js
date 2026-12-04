@@ -752,14 +752,19 @@ function enterEntryPage() {
 }
 
 // ---------------- ตารางเวรผู้ตรวจ (กำหนดเอง จันทร์-ศุกร์) ----------------
-const ROSTER_KEY = 'duty-roster';
+const ROSTER_KEYS = { evening: 'duty-roster', morning: 'duty-roster-morning' };
+const PERIOD_LABELS = { morning: 'ช่วงเช้า', evening: 'ช่วงเย็น' };
 const DAY_NAMES = { 1: 'จันทร์', 2: 'อังคาร', 3: 'พุธ', 4: 'พฤหัสบดี', 5: 'ศุกร์' };
 
-async function loadRoster() {
+async function loadRoster(period) {
   try {
-    const v = await getVal(ROSTER_KEY);
+    const v = await getVal(ROSTER_KEYS[period || 'evening']);
     return v ? JSON.parse(v) : {};
   } catch (e) { return {}; }
+}
+async function loadRosters() {
+  const [morning, evening] = await Promise.all([loadRoster('morning'), loadRoster('evening')]);
+  return { morning, evening };
 }
 
 function rosterNames(roster, day, inspectors) {
@@ -767,23 +772,30 @@ function rosterNames(roster, day, inspectors) {
   return inspectors.filter(i => ids.includes(i.id)).map(i => i.name);
 }
 
-function rosterTableHtml(roster, inspectors, today) {
-  return `<div class="table-scroll"><table class="roster-table"><tbody>${[1,2,3,4,5].map(d => {
-    const n = rosterNames(roster, d, inspectors);
-    return `<tr${d === today ? ' class="today-row"' : ''}>
-      <td class="rt-day">${DAY_NAMES[d]}${d === today ? ' <span class="today-tag">วันนี้</span>' : ''}</td>
-      <td>${n.length ? n.map(esc).join(', ') : '<span class="hr-none">-</span>'}</td></tr>`;
-  }).join('')}</tbody></table></div>`;
+// ตาราง: วัน | ช่วงเช้า | ช่วงเย็น
+function rosterTableHtml(rosters, inspectors, today) {
+  const cell = (r, d) => {
+    const n = rosterNames(r, d, inspectors);
+    return n.length ? n.map(esc).join(', ') : '<span class="hr-none">-</span>';
+  };
+  return `<div class="table-scroll"><table class="roster-table">
+    <thead><tr><th></th><th>ช่วงเช้า</th><th>ช่วงเย็น</th></tr></thead>
+    <tbody>${[1,2,3,4,5].map(d => `
+      <tr${d === today ? ' class="today-row"' : ''}>
+        <td class="rt-day">${DAY_NAMES[d]}${d === today ? ' <span class="today-tag">วันนี้</span>' : ''}</td>
+        <td>${cell(rosters.morning, d)}</td>
+        <td>${cell(rosters.evening, d)}</td>
+      </tr>`).join('')}</tbody></table></div>`;
 }
 
 async function loadLandingRoster() {
   const card = document.getElementById('landing-roster-card');
   if (!card) return;
   try {
-    const [inspectors, roster] = await Promise.all([listInspectors(), loadRoster()]);
-    const any = [1,2,3,4,5].some(d => rosterNames(roster, d, inspectors).length);
+    const [inspectors, rosters] = await Promise.all([listInspectors(), loadRosters()]);
+    const any = ['morning', 'evening'].some(p => [1,2,3,4,5].some(d => rosterNames(rosters[p], d, inspectors).length));
     if (!any) { card.style.display = 'none'; return; }
-    document.getElementById('landing-roster-body').innerHTML = rosterTableHtml(roster, inspectors, new Date().getDay());
+    document.getElementById('landing-roster-body').innerHTML = rosterTableHtml(rosters, inspectors, new Date().getDay());
     card.style.display = '';
   } catch (e) { card.style.display = 'none'; }
 }
@@ -799,56 +811,65 @@ function dutyInfoFor(dateStr, roster, inspectors, user) {
 }
 
 async function updateDutyToday() {
-  const box = document.getElementById('duty-today');
-  if (!box) return;
+  const boxes = { evening: document.getElementById('duty-today'), morning: document.getElementById('duty-today-morning') };
   const day = new Date().getDay();
   if (day < 1 || day > 5) {
-    box.innerHTML = '<span>📅 วันนี้เป็นวันหยุด ไม่มีเวรตรวจ</span>';
+    Object.values(boxes).forEach(b => { if (b) b.innerHTML = '<span>📅 วันนี้เป็นวันหยุด ไม่มีเวรตรวจ</span>'; });
     return;
   }
-  let inspectors = [], roster = {};
-  try { [inspectors, roster] = await Promise.all([listInspectors(), loadRoster()]); } catch (e) {}
-  const names = rosterNames(roster, day, inspectors);
-  const info = dutyInfoFor(todayStr(), roster, inspectors, session);
-  box.innerHTML = `<span>📅 <b>เวรวัน${DAY_NAMES[day]}:</b> ${names.length ? names.map(esc).join(', ') : 'ยังไม่ได้กำหนดเวร'}
-    ${info.substitute ? '<br><small class="sub-note">วันนี้คุณไม่ได้อยู่เวร ตรวจแทนได้ ระบบจะบันทึกว่า "แทน"</small>' : ''}</span>
-    <button class="ghost" id="duty-week-btn">ดูทั้งสัปดาห์</button>`;
-  document.getElementById('duty-week-btn').addEventListener('click', () => {
-    openModal(`
-      <button class="modal-close-x" onclick="closeModal()">✕</button>
-      <h2>ตารางเวรผู้ตรวจ</h2>
-      ${rosterTableHtml(roster, inspectors, day)}
-      <button class="primary" style="width:100%;margin-top:14px;" onclick="closeModal()">ปิด</button>`);
+  let inspectors = [], rosters = { morning: {}, evening: {} };
+  try { [inspectors, rosters] = await Promise.all([listInspectors(), loadRosters()]); } catch (e) {}
+  const info = dutyInfoFor(todayStr(), rosters.evening, inspectors, session);
+  ['evening', 'morning'].forEach(p => {
+    const box = boxes[p];
+    if (!box) return;
+    const names = rosterNames(rosters[p], day, inspectors);
+    box.innerHTML = `<span>📅 <b>เวร${PERIOD_LABELS[p]}วัน${DAY_NAMES[day]}:</b> ${names.length ? names.map(esc).join(', ') : 'ยังไม่ได้กำหนดเวร'}
+      ${p === 'evening' && info.substitute ? '<br><small class="sub-note">วันนี้คุณไม่ได้อยู่เวร ตรวจแทนได้ ระบบจะบันทึกว่า "แทน"</small>' : ''}</span>
+      <button class="ghost duty-week-btn">ดูทั้งสัปดาห์</button>`;
+    box.querySelector('.duty-week-btn').addEventListener('click', () => {
+      openModal(`
+        <button class="modal-close-x" onclick="closeModal()">✕</button>
+        <h2>ตารางเวรผู้ตรวจ</h2>
+        ${rosterTableHtml(rosters, inspectors, day)}
+        <button class="primary" style="width:100%;margin-top:14px;" onclick="closeModal()">ปิด</button>`);
+    });
   });
 }
 
-function renderRosterEditor(inspectors, roster) {
+function renderRosterEditor(inspectors, rosters) {
   const box = document.getElementById('roster-editor');
   if (!inspectors.length) {
     box.innerHTML = '<div class="empty">เพิ่มบัญชีผู้ตรวจก่อน แล้วค่อยจัดเวร</div>';
     return;
   }
-  box.innerHTML = [1,2,3,4,5].map(d => `
-    <div class="roster-day">
-      <div class="roster-day-name">${DAY_NAMES[d]}</div>
-      <div class="roster-chips">
-        ${inspectors.map(i => `
-          <label class="roster-chip">
-            <input type="checkbox" data-day="${d}" value="${esc(i.id)}" ${(roster[d] || []).includes(i.id) ? 'checked' : ''}>
-            <span>${esc(i.name)}</span>
-          </label>`).join('')}
-      </div>
+  box.innerHTML = ['morning', 'evening'].map(p => `
+    <div class="roster-period">
+      <div class="roster-period-title">${p === 'morning' ? '🌅' : '🌇'} เวร${PERIOD_LABELS[p]}</div>
+      ${[1,2,3,4,5].map(d => `
+        <div class="roster-day">
+          <div class="roster-day-name">${DAY_NAMES[d]}</div>
+          <div class="roster-chips">
+            ${inspectors.map(i => `
+              <label class="roster-chip">
+                <input type="checkbox" data-period="${p}" data-day="${d}" value="${esc(i.id)}" ${((rosters[p] || {})[d] || []).includes(i.id) ? 'checked' : ''}>
+                <span>${esc(i.name)}</span>
+              </label>`).join('')}
+          </div>
+        </div>`).join('')}
     </div>`).join('');
 }
 
 document.getElementById('roster-save').addEventListener('click', async () => {
   const msg = document.getElementById('roster-msg');
-  const roster = {};
-  [1,2,3,4,5].forEach(d => {
-    roster[d] = Array.from(document.querySelectorAll(`#roster-editor input[data-day="${d}"]:checked`)).map(i => i.value);
-  });
   try {
-    await storage.set(ROSTER_KEY, JSON.stringify(roster));
+    await Promise.all(['morning', 'evening'].map(p => {
+      const roster = {};
+      [1,2,3,4,5].forEach(d => {
+        roster[d] = Array.from(document.querySelectorAll(`#roster-editor input[data-period="${p}"][data-day="${d}"]:checked`)).map(i => i.value);
+      });
+      return storage.set(ROSTER_KEYS[p], JSON.stringify(roster));
+    }));
     showMsg(msg, 'บันทึกตารางเวรเรียบร้อย', 'ok');
     updateDutyToday();
   } catch (e) { showMsg(msg, 'บันทึกไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่', 'err'); }
@@ -928,7 +949,7 @@ async function renderAdminPanel() {
   let list;
   try { list = await listInspectors(); }
   catch (e) { box.innerHTML = '<div class="empty">โหลดข้อมูลไม่สำเร็จ</div>'; return; }
-  loadRoster().then(r => renderRosterEditor(list, r));
+  loadRosters().then(r => renderRosterEditor(list, r));
   if (!list.length) { box.innerHTML = '<div class="empty">ยังไม่มีบัญชีผู้ตรวจ เพิ่มได้จากด้านบน</div>'; return; }
   box.innerHTML = `
     <div class="table-scroll"><table>
