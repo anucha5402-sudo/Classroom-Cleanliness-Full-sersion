@@ -1068,3 +1068,24 @@ button.mo-save { width: 100%; margin: 14px 0 8px; font-size: 17px; min-height: 5
 :root[data-theme="dark"] .mo-status.bad { background: rgba(217,45,32,0.22); color: #ffb4ab; }
 :root[data-theme="dark"] .mv-item, :root[data-theme="dark"] .mv-bigitem { background: rgba(217,45,32,0.12); border-color: rgba(217,45,32,0.3); }
 :root[data-theme="dark"] .mv-tag { background: transparent; color: #ffb4ab; border-color: rgba(217,45,32,0.4); }
+
+
+/* ตารางเวรแยกเช้า/เย็น */
+.roster-period { margin-bottom: 18px; }
+.roster-period:last-child { margin-bottom: 0; }
+.roster-period-title { font-weight: 800; font-size: 16px; padding: 8px 12px; border-radius: 10px; background: var(--primary-light); color: var(--primary-dark); }
+.roster-table th { font-size: 13px; color: var(--text-muted); text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
+.roster-table td { vertical-align: top; }
+.roster-table .rt-day { width: 96px; }
+@media (max-width: 400px) { .roster-table td, .roster-table th { padding: 8px 4px; font-size: 14px; } .roster-table .rt-day { width: 72px; } }
+:root[data-theme="dark"] .roster-period-title { color: var(--text); }
+
+/* อันดับหน้าแรก: ชิดซ้ายเรียงตรงกัน */
+.summary-card { text-align: left; }
+.summary-card-title { text-align: left; }
+.rank-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.rank-row .rr-left { flex: 1; min-width: 0; text-align: left; }
+.rank-row .rr-left > div { text-align: left; }
+.rank-row .rr-medal { flex: 0 0 28px; width: 28px; text-align: center; }
+.rank-row .rr-score { flex: 0 0 auto; text-align: right; min-width: 36px; font-size: 18px; }
+.rank-row .rr-room { line-height: 1.3; }
