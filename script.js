@@ -1058,6 +1058,8 @@ document.querySelectorAll('.subtab[data-vtab]').forEach(tab => {
     document.getElementById('vpanel-daily').style.display = tab.dataset.vtab === 'daily' ? 'block' : 'none';
     document.getElementById('vpanel-weekly').style.display = tab.dataset.vtab === 'weekly' ? 'block' : 'none';
     document.getElementById('vpanel-monthly').style.display = tab.dataset.vtab === 'monthly' ? 'block' : 'none';
+    document.getElementById('vpanel-morning').style.display = tab.dataset.vtab === 'morning' ? 'block' : 'none';
+    if (tab.dataset.vtab === 'morning') loadMorningView();
   });
 });
 
@@ -1065,6 +1067,8 @@ function showEntryTab(tab) {
   document.querySelectorAll('.subtab[data-etab]').forEach(t => t.classList.toggle('active', t.dataset.etab === tab));
   document.getElementById('epanel-form').style.display = tab === 'form' ? 'block' : 'none';
   document.getElementById('epanel-mine').style.display = tab === 'mine' ? 'block' : 'none';
+  document.getElementById('epanel-morning').style.display = tab === 'morning' ? 'block' : 'none';
+  if (tab === 'morning') loadMorningForm();
   document.getElementById('epanel-admin').style.display = tab === 'admin' ? 'block' : 'none';
   if (tab === 'mine') loadHistory();
   if (tab === 'admin') renderAdminPanel();
@@ -2111,6 +2115,212 @@ applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'dar
 initStorage();
 buildGradeOptions();
 buildCriteria();
+
+// ==========================================================================
+// ตรวจเวรเช้า (ประกาศหน้าเสาธง): ไม่มีคะแนน แค่ติ๊กว่าห้องไหนมีปัญหาข้อไหน
+// ==========================================================================
+const MORNING_ITEMS = [
+  { key: 'floor',    short: 'พื้น',      label: 'พื้นห้องไม่สะอาด' },
+  { key: 'chair',    short: 'เก้าอี้',   label: 'เก้าอี้ไม่เรียบร้อย' },
+  { key: 'desk',     short: 'โต๊ะ',      label: 'โต๊ะไม่เรียบร้อย' },
+  { key: 'fanlight', short: 'พัดลม/ไฟ',  label: 'ไม่ปิดพัดลม/ไฟ' },
+  { key: 'board',    short: 'กระดาน',    label: 'ไม่ลบกระดาน' }
+];
+const MORNING_PREFIX = 'morning:';
+const morningKey = (date, code) => `${MORNING_PREFIX}${date}:${code.replace('/', '-')}`;
+let morningState = {}; // code -> { key: true }
+
+async function loadMorningRecords(date, fresh) {
+  const docs = await cachedListDocs(MORNING_PREFIX, fresh);
+  const out = {};
+  docs.forEach(d => {
+    if (!d.key.startsWith(`${MORNING_PREFIX}${date}:`)) return;
+    try { const r = JSON.parse(d.value); out[`${r.grade}/${r.room}`] = r; } catch (e) {}
+  });
+  return out;
+}
+
+function morningIssueList(issues) {
+  return MORNING_ITEMS.filter(i => issues && issues[i.key]).map(i => i.label);
+}
+
+// ---------- ฟอร์มกรอก (ผู้ตรวจ) ----------
+function renderMorningRooms() {
+  const box = document.getElementById('morning-rooms');
+  box.innerHTML = GRADE_GROUPS.map(group => `
+    <div class="card">
+      <h2 style="font-size:16px;">${group.label}</h2>
+      ${roomCodesForGroup(group).map(code => `
+        <div class="mo-room" data-code="${code}">
+          <div class="mo-head">
+            <div><span class="mo-code">${code}</span> <span class="mo-teacher">${esc(teacherNamesFor(code))}</span></div>
+            <span class="mo-status ok" data-status>เรียบร้อย</span>
+          </div>
+          <div class="mo-chips">
+            ${MORNING_ITEMS.map(it => `<button type="button" class="mo-chip" data-code="${code}" data-item="${it.key}" aria-pressed="false">${it.short}</button>`).join('')}
+          </div>
+        </div>`).join('')}
+    </div>`).join('');
+  box.querySelectorAll('.mo-chip').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const code = btn.dataset.code, key = btn.dataset.item;
+      morningState[code] = morningState[code] || {};
+      morningState[code][key] = !morningState[code][key];
+      refreshMorningRoom(code);
+    });
+  });
+  ROOM_CODES.forEach(refreshMorningRoom);
+}
+
+function refreshMorningRoom(code) {
+  const row = document.querySelector(`.mo-room[data-code="${code}"]`);
+  if (!row) return;
+  const st = morningState[code] || {};
+  let n = 0;
+  row.querySelectorAll('.mo-chip').forEach(b => {
+    const on = !!st[b.dataset.item];
+    if (on) n++;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  const stEl = row.querySelector('[data-status]');
+  stEl.textContent = n ? `พบปัญหา ${n} ข้อ` : 'เรียบร้อย';
+  stEl.className = 'mo-status ' + (n ? 'bad' : 'ok');
+  row.classList.toggle('has-issue', n > 0);
+}
+
+async function loadMorningForm() {
+  const dateEl = document.getElementById('morning-date');
+  if (!dateEl.value) dateEl.value = todayStr();
+  morningState = {};
+  renderMorningRooms();
+  try {
+    const recs = await loadMorningRecords(dateEl.value, true);
+    Object.keys(recs).forEach(code => { morningState[code] = { ...(recs[code].issues || {}) }; });
+    ROOM_CODES.forEach(refreshMorningRoom);
+    const n = Object.keys(recs).length;
+    if (n) showMsg(document.getElementById('morning-msg'), `โหลดผลที่เคยบันทึกของวันนี้แล้ว (${n} ห้อง) แก้ไขแล้วบันทึกทับได้`, 'ok');
+  } catch (e) {}
+}
+document.getElementById('morning-date').addEventListener('change', loadMorningForm);
+
+document.getElementById('morning-save').addEventListener('click', async () => {
+  const msg = document.getElementById('morning-msg');
+  const date = document.getElementById('morning-date').value;
+  if (!date) { showMsg(msg, 'กรุณาเลือกวันที่', 'err'); return; }
+  if (!session) { showMsg(msg, 'หมดเวลาการเข้าสู่ระบบ กรุณาเข้าสู่ระบบใหม่', 'err'); return; }
+  const btn = document.getElementById('morning-save');
+  btn.disabled = true; btn.textContent = 'กำลังบันทึก...';
+  try {
+    await Promise.all(ROOM_CODES.map(code => {
+      const [grade, room] = code.split('/');
+      const issues = {};
+      MORNING_ITEMS.forEach(it => { issues[it.key] = !!(morningState[code] && morningState[code][it.key]); });
+      return storage.set(morningKey(date, code), JSON.stringify({
+        grade, room, date, issues, inspector: session.name, inspectorId: session.id, savedAt: Date.now()
+      }));
+    }));
+    const bad = ROOM_CODES.filter(code => morningIssueList(morningState[code]).length).length;
+    showMsg(msg, `บันทึกแล้ว: ${bad} ห้องมีปัญหา, ${ROOM_CODES.length - bad} ห้องเรียบร้อย`, 'ok');
+  } catch (e) {
+    showMsg(msg, 'บันทึกไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่', 'err');
+  }
+  btn.disabled = false; btn.textContent = 'บันทึกผลตรวจเช้า';
+});
+
+// ---------- หน้าดูผล/ประกาศ (สาธารณะ) ----------
+function morningAnnouncementText(date, recs) {
+  const bad = ROOM_CODES.filter(c => recs[c] && morningIssueList(recs[c].issues).length);
+  const good = ROOM_CODES.filter(c => recs[c] && !morningIssueList(recs[c].issues).length);
+  const lines = [`ประกาศผลการตรวจเวรเช้า ${formatThaiDate(date)}`];
+  if (bad.length) {
+    lines.push('', 'ห้องที่ยังไม่เรียบร้อย');
+    bad.forEach((c, i) => lines.push(`${i + 1}. ห้อง ${c} - ${morningIssueList(recs[c].issues).join(', ')}`));
+  } else {
+    lines.push('', 'ทุกห้องที่ตรวจเรียบร้อยดี');
+  }
+  if (good.length) lines.push('', `ห้องที่เรียบร้อย: ${good.join(', ')}`);
+  return lines.join('\n');
+}
+
+async function loadMorningView() {
+  const dateEl = document.getElementById('mv-date');
+  if (!dateEl.value) dateEl.value = todayStr();
+  const date = dateEl.value;
+  const box = document.getElementById('mv-result');
+  box.innerHTML = '<div class="card"><div class="empty">กำลังโหลด...</div></div>';
+  let recs;
+  try { recs = await loadMorningRecords(date); }
+  catch (e) { box.innerHTML = '<div class="card"><div class="empty">โหลดข้อมูลไม่สำเร็จ</div></div>'; return; }
+  if (dateEl.value !== date) return; // ผู้ใช้เปลี่ยนวันระหว่างโหลด
+
+  const checked = ROOM_CODES.filter(c => recs[c]);
+  if (!checked.length) {
+    box.innerHTML = '<div class="card"><div class="empty">📭 ยังไม่มีผลตรวจเวรเช้าของวันนี้</div></div>';
+    return;
+  }
+  const bad = checked.filter(c => morningIssueList(recs[c].issues).length);
+  const good = checked.filter(c => !morningIssueList(recs[c].issues).length);
+  const missing = ROOM_CODES.filter(c => !recs[c]);
+  const inspectors = [...new Set(checked.map(c => recs[c].inspector).filter(Boolean))].map(esc).join(', ');
+
+  box.innerHTML = `
+    <div class="card">
+      <div class="mv-summary">
+        <div class="mv-num ${bad.length ? 'bad' : 'ok'}">${bad.length}</div>
+        <div><b>ห้องที่ยังไม่เรียบร้อย</b><div class="mv-sub">จากที่ตรวจ ${checked.length} ห้อง${inspectors ? ' · ผู้ตรวจ ' + inspectors : ''}</div></div>
+      </div>
+      ${bad.length ? `<div class="mv-list">${bad.map(c => `
+        <div class="mv-item">
+          <div class="mv-room">${c}<span class="mv-teacher">${esc(teacherNamesFor(c))}</span></div>
+          <div class="mv-issues">${morningIssueList(recs[c].issues).map(t => `<span class="mv-tag">${esc(t)}</span>`).join('')}</div>
+        </div>`).join('')}</div>` : '<div class="empty">🎉 ทุกห้องเรียบร้อยดี</div>'}
+      ${good.length ? `<div class="mv-good"><b>ห้องที่เรียบร้อย:</b> ${good.join(', ')}</div>` : ''}
+      ${missing.length ? `<div class="mv-missing"><b>ยังไม่ได้ตรวจ:</b> ${missing.join(', ')}</div>` : ''}
+      <div class="mv-actions">
+        <button class="primary" id="mv-big">แสดงตัวใหญ่ (อ่านหน้าเสาธง)</button>
+        <button class="ghost" id="mv-copy">คัดลอกข้อความประกาศ</button>
+      </div>
+      <div id="mv-copy-msg"></div>
+    </div>`;
+
+  const text = morningAnnouncementText(date, recs);
+  document.getElementById('mv-copy').addEventListener('click', async () => {
+    const m = document.getElementById('mv-copy-msg');
+    try { await navigator.clipboard.writeText(text); showMsg(m, 'คัดลอกแล้ว', 'ok'); }
+    catch (e) {
+      const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); showMsg(m, 'คัดลอกแล้ว', 'ok'); } catch (e2) { showMsg(m, 'คัดลอกไม่ได้ กรุณาคัดลอกเอง', 'err'); }
+      ta.remove();
+    }
+  });
+  document.getElementById('mv-big').addEventListener('click', () => {
+    openModal(`
+      <button class="modal-close-x" onclick="closeModal()">✕</button>
+      <h2>ผลตรวจเวรเช้า</h2>
+      <div class="modal-sub">${formatThaiDate(date)}</div>
+      <div class="mv-bigtext">
+        ${bad.length ? bad.map(c => `<div class="mv-bigitem"><b>${c}</b><span>${morningIssueList(recs[c].issues).map(esc).join(' · ')}</span></div>`).join('') : '<div class="mv-bigitem"><span>ทุกห้องเรียบร้อยดี</span></div>'}
+      </div>
+      <button class="primary" style="width:100%;margin-top:14px;" onclick="closeModal()">ปิด</button>`);
+  });
+}
+
+[['mv-prev', -1], ['mv-next', 1]].forEach(([id, dir]) => {
+  document.getElementById(id).addEventListener('click', () => {
+    const input = document.getElementById('mv-date');
+    const d = new Date((input.value || todayStr()) + 'T00:00:00');
+    do { d.setDate(d.getDate() + dir); } while (d.getDay() === 0 || d.getDay() === 6);
+    input.value = localDateStr(d);
+    loadMorningView();
+  });
+});
+document.getElementById('mv-today').addEventListener('click', () => {
+  document.getElementById('mv-date').value = todayStr();
+  loadMorningView();
+});
+document.getElementById('mv-date').addEventListener('change', loadMorningView);
+
 document.getElementById('date').value = todayStr();
 document.getElementById('daily-date').value = todayStr();
 updateScore();
