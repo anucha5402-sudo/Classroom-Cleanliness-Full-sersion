@@ -1105,14 +1105,14 @@ document.getElementById('room').addEventListener('change', updateTeacherHint);
 async function updateUntestedReminder() {
   const el = document.getElementById('untested-reminder');
   if (!el) return;
-  const todayStr = todayStr();
-  const dayOfWeek = new Date(todayStr + 'T00:00:00').getDay();
+  const todayDate = todayStr();
+  const dayOfWeek = new Date(todayDate + 'T00:00:00').getDay();
   if (dayOfWeek === 0 || dayOfWeek === 6) {
     el.style.display = 'none';
     return;
   }
   const records = await loadAllRecords();
-  const testedToday = new Set(records.filter(r => r.date === todayStr).map(r => `${r.grade}/${r.room}`));
+  const testedToday = new Set(records.filter(r => r.date === todayDate).map(r => `${r.grade}/${r.room}`));
   const untested = ROOM_CODES.filter(code => !testedToday.has(code));
   if (!untested.length) {
     el.className = 'untested-reminder done';
