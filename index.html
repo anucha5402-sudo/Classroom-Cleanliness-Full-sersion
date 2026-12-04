@@ -119,6 +119,12 @@
         <button class="ghost day-today" id="mv-today">กลับมาวันนี้</button>
       </div>
       <div id="mv-result"><div class="card"><div class="empty">กำลังโหลด...</div></div></div>
+      <div class="card" id="mv-history-card">
+        <h2 style="margin-top:0;">ประวัติห้องที่ไม่เรียบร้อย</h2>
+        <label for="mvh-room">เลือกห้อง</label>
+        <select id="mvh-room"><option value="">ทุกห้อง</option></select>
+        <div id="mvh-list" style="margin-top:12px;"></div>
+      </div>
     </div>
 
     <div id="vpanel-weekly" style="display:none;">
@@ -241,6 +247,7 @@
     </div>
 
     <div id="epanel-morning" style="display:none;">
+      <div id="morning-summary"></div>
       <div class="duty-today" id="duty-today-morning"></div>
       <div class="card">
         <h2>ตรวจเวรเช้า (ประกาศหน้าเสาธง)</h2>
@@ -249,7 +256,8 @@
           <span><b>พื้น</b> พื้นห้องไม่สะอาด</span>
           <span><b>เก้าอี้</b> เก้าอี้ไม่เรียบร้อย</span>
           <span><b>โต๊ะ</b> โต๊ะไม่เรียบร้อย</span>
-          <span><b>พัดลม/ไฟ</b> ไม่ปิดพัดลม/ไฟ</span>
+          <span><b>พัดลม</b> ไม่ปิดพัดลม</span>
+          <span><b>ไฟ</b> ไม่ปิดไฟ</span>
           <span><b>กระดาน</b> ไม่ลบกระดาน</span>
         </div>
         <label for="morning-date" style="margin-top:12px;">วันที่ตรวจ</label>
